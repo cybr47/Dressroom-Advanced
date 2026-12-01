@@ -128,6 +128,53 @@ public final class VariableFonts {
 
     private VariableFonts() {}
 
+    // Keep the correction owned by this module, so switching fonts restores native placement.
+    private static final Map<TextView, Float> colonOffsets =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<TextView, android.text.TextPaint> colonMeasurements =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    private static void alignColon(TextView view, boolean imported) {
+        float previous = colonOffsets.getOrDefault(view, 0f);
+        float offset = 0f;
+        if (imported && ":".contentEquals(view.getText())
+                && view.getClass().getName().equals(
+                        "com.samsung.android.uniform.widget.ClockNonePaddingTextView")) {
+            android.text.TextPaint paint = view.getPaint();
+            android.text.TextPaint cached = colonMeasurements.get(view);
+            if (cached != null && paint.equalsForTextMeasurement(cached)) return;
+            android.graphics.Path path = new android.graphics.Path();
+            android.graphics.RectF digits = new android.graphics.RectF();
+            android.graphics.RectF colon = new android.graphics.RectF();
+            paint.getTextPath("0123456789", 0, 10, 0f, 0f, path);
+            path.computeBounds(digits, true);
+            path.rewind();
+            paint.getTextPath(":", 0, 1, 0f, 0f, path);
+            path.computeBounds(colon, true);
+            if (!digits.isEmpty() && !colon.isEmpty()) {
+                float delta = digits.centerY() - colon.centerY();
+                if (Float.isFinite(delta) && Math.abs(delta) <= digits.height())
+                    offset = delta;
+            }
+            colonMeasurements.put(view, new android.text.TextPaint(paint));
+        } else {
+            colonMeasurements.remove(view);
+        }
+        // Apply only the difference, preserving any existing native translation.
+        if (offset != previous) {
+            view.setTranslationY(view.getTranslationY() + offset - previous);
+        }
+        if (offset == 0f) colonOffsets.remove(view);
+        else colonOffsets.put(view, offset);
+    }
+
+    private static void alignColons(TextView[] views, boolean imported) {
+        if (views == null) return;
+        for (TextView view : views) {
+            if (view != null) alignColon(view, imported);
+        }
+    }
+
     static synchronized void install(DressroomModule module, Class<?> base, Profile profile) {
         ClassLoader loader = base.getClassLoader();
         if (installed.contains(loader)) return;
@@ -157,6 +204,7 @@ public final class VariableFonts {
                                                                 values,
                                                                 imported);
                                                 if (replacement == null) {
+                                                    if (imported.isEmpty()) alignColons((TextView[]) chain.getArg(1), false);
                                                     if (values.isEmpty() && imported.isEmpty())
                                                         applied.put(clock, profileKey(settings));
                                                     return chain.proceed();
@@ -173,6 +221,7 @@ public final class VariableFonts {
                                                         replacement,
                                                         hasVariableAxes(
                                                                 clock.getContext(), font, imported));
+                                                alignColons(views, !imported.isEmpty());
                                                 applied.put(clock, profileKey(settings));
                                                 return result;
                                             })
@@ -242,6 +291,7 @@ public final class VariableFonts {
                                                                             clock.getContext(),
                                                                             clockFont,
                                                                             imported));
+                                                            alignColons(views, true);
                                                             applied.put(
                                                                     clock, profileKey(settings));
                                                             return null;
@@ -622,6 +672,7 @@ public final class VariableFonts {
                         TextView[] one = new TextView[] {digit};
                         applyDirect(fontBinding.fixed, clock, tf, one);
                         ensureTypeface(one, tf, variable);
+                         alignColons(one, !imported.isEmpty());
                         anyApplied = true;
                     }
                     if (!anyApplied) return;
@@ -631,6 +682,7 @@ public final class VariableFonts {
                     TextView[] views = current.toArray(new TextView[0]);
                     applyDirect(fontBinding.fixed, clock, replacement, views);
                     ensureTypeface(views, replacement, variable);
+                     alignColons(views, !imported.isEmpty());
                 }
             }
             applied.put(clock, profileKey(settings));
