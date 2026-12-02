@@ -132,6 +132,7 @@ public final class VariableFonts {
         ClassLoader loader = base.getClassLoader();
         if (installed.contains(loader)) return;
         try (HookTransaction hooks = new HookTransaction()) {
+            ColonRenderAlignment.install(module, loader);
             FontBinding binding = FontBinding.of(base);
             Method apply = binding.fixed;
             hooks.add(
@@ -370,9 +371,15 @@ public final class VariableFonts {
             }
             String key = keyParts.toString();
             Typeface cached = typefaces.get(key);
-            if (cached != null) return cached;
+            if (cached != null) {
+                if (!imported.isEmpty()) ColonRenderAlignment.markImported(cached);
+                return cached;
+            }
             Typeface result = buildTypeface(context, source, variations);
-            if (result != null) typefaces.put(key, result);
+            if (result != null) {
+                if (!imported.isEmpty()) ColonRenderAlignment.markImported(result);
+                typefaces.put(key, result);
+            }
             return result;
         } catch (Throwable error) {
             return null;
