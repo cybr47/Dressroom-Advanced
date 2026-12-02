@@ -128,50 +128,113 @@ public final class VariableFonts {
 
     private VariableFonts() {}
 
-    // Keep the correction owned by this module, so switching fonts restores native placement.
-    private static final Map<TextView, Float> colonOffsets =
-            Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<TextView, android.text.TextPaint> colonMeasurements =
+    // Cache geometry independently of the native view's mutable translation.
+    private static final Map<TextView, ColonAlignment> colonAlignments =
             Collections.synchronizedMap(new WeakHashMap<>());
 
-    private static void alignColon(TextView view, boolean imported) {
-        float previous = colonOffsets.getOrDefault(view, 0f);
-        float offset = 0f;
-        if (imported && ":".contentEquals(view.getText())
-                && view.getClass().getName().equals(
-                        "com.samsung.android.uniform.widget.ClockNonePaddingTextView")) {
-            android.text.TextPaint paint = view.getPaint();
-            android.text.TextPaint cached = colonMeasurements.get(view);
-            if (cached != null && paint.equalsForTextMeasurement(cached)) return;
-            android.graphics.Path path = new android.graphics.Path();
-            android.graphics.RectF digits = new android.graphics.RectF();
-            android.graphics.RectF colon = new android.graphics.RectF();
-            paint.getTextPath("0123456789", 0, 10, 0f, 0f, path);
-            path.computeBounds(digits, true);
-            path.rewind();
-            paint.getTextPath(":", 0, 1, 0f, 0f, path);
-            path.computeBounds(colon, true);
-            if (!digits.isEmpty() && !colon.isEmpty()) {
-                float delta = digits.centerY() - colon.centerY();
-                if (Float.isFinite(delta) && Math.abs(delta) <= digits.height())
-                    offset = delta;
+    private static final class ColonAlignment implements android.view.ViewTreeObserver.OnPreDrawListener,
+            View.OnAttachStateChangeListener {
+        private final java.lang.ref.WeakReference<TextView> target;
+        private final android.text.TextPaint measurement = new android.text.TextPaint();
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final android.graphics.RectF digits = new android.graphics.RectF();
+        private final android.graphics.RectF colon = new android.graphics.RectF();
+        private android.view.ViewTreeObserver observer;
+        private boolean measured, applied;
+        private float offset, nativeTranslation, lastTranslation;
+
+        ColonAlignment(TextView view) {
+            target = new java.lang.ref.WeakReference<>(view);
+            view.addOnAttachStateChangeListener(this);
+            if (view.isAttachedToWindow()) register(view);
+        }
+
+        private void register(View view) {
+            unregister();
+            observer = view.getViewTreeObserver();
+            if (observer.isAlive()) observer.addOnPreDrawListener(this);
+        }
+
+        private void unregister() {
+            if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
+            observer = null;
+        }
+
+        @Override public void onViewAttachedToWindow(View view) {
+            register(view);
+            refresh();
+        }
+
+        @Override public void onViewDetachedFromWindow(View view) {
+            unregister();
+            restore((TextView) view);
+            measured = false;
+        }
+
+        @Override public boolean onPreDraw() {
+            refresh();
+            return true;
+        }
+
+        void refresh() {
+            TextView view = target.get();
+            if (view == null) {
+                unregister();
+                return;
             }
-            colonMeasurements.put(view, new android.text.TextPaint(paint));
-        } else {
-            colonMeasurements.remove(view);
+            if (!":".contentEquals(view.getText())) {
+                restore(view);
+                return;
+            }
+            android.text.TextPaint paint = view.getPaint();
+            if (!measured || !paint.equalsForTextMeasurement(measurement)) {
+                path.rewind();
+                paint.getTextPath("0123456789", 0, 10, 0f, 0f, path);
+                path.computeBounds(digits, true);
+                path.rewind();
+                paint.getTextPath(":", 0, 1, 0f, 0f, path);
+                path.computeBounds(colon, true);
+                float delta = digits.centerY() - colon.centerY();
+                offset = !digits.isEmpty() && !colon.isEmpty() && Float.isFinite(delta)
+                        && Math.abs(delta) <= digits.height() ? delta : 0f;
+                measurement.set(paint);
+                measured = true;
+            }
+            float current = view.getTranslationY();
+            // A native reset or animation may replace our previous translation.
+            if (!applied || Float.compare(current, lastTranslation) != 0)
+                nativeTranslation = current;
+            float desired = nativeTranslation + offset;
+            if (Float.compare(current, desired) != 0) view.setTranslationY(desired);
+            lastTranslation = desired;
+            applied = true;
         }
-        // Apply only the difference, preserving any existing native translation.
-        if (offset != previous) {
-            view.setTranslationY(view.getTranslationY() + offset - previous);
+
+        private void restore(TextView view) {
+            if (applied && Float.compare(view.getTranslationY(), lastTranslation) == 0)
+                view.setTranslationY(nativeTranslation);
+            applied = false;
         }
-        if (offset == 0f) colonOffsets.remove(view);
-        else colonOffsets.put(view, offset);
+
+        void dispose(TextView view) {
+            unregister();
+            view.removeOnAttachStateChangeListener(this);
+            restore(view);
+        }
     }
 
     private static void alignColons(TextView[] views, boolean imported) {
         if (views == null) return;
         for (TextView view : views) {
-            if (view != null) alignColon(view, imported);
+            if (view == null) continue;
+            if (imported && view.getClass().getName().equals(
+                    "com.samsung.android.uniform.widget.ClockNonePaddingTextView")
+                    && ":".contentEquals(view.getText())) {
+                colonAlignments.computeIfAbsent(view, ColonAlignment::new).refresh();
+            } else {
+                ColonAlignment alignment = colonAlignments.remove(view);
+                if (alignment != null) alignment.dispose(view);
+            }
         }
     }
 
@@ -804,7 +867,11 @@ public final class VariableFonts {
             if (remembered != null) {
                 for (java.lang.ref.WeakReference<TextView> ref : remembered) {
                     TextView view = ref.get();
-                    if (view != null) digitStretchHegt.remove(view);
+                    if (view != null) {
+                        digitStretchHegt.remove(view);
+                        ColonAlignment alignment = colonAlignments.remove(view);
+                        if (alignment != null) alignment.dispose(view);
+                    }
                 }
             }
         }
