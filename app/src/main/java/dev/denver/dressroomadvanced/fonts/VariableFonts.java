@@ -372,12 +372,12 @@ public final class VariableFonts {
             String key = keyParts.toString();
             Typeface cached = typefaces.get(key);
             if (cached != null) {
-                if (!imported.isEmpty()) ColonRenderAlignment.markImported(cached);
+                ColonRenderAlignment.markImported(cached);
                 return cached;
             }
             Typeface result = buildTypeface(context, source, variations);
             if (result != null) {
-                if (!imported.isEmpty()) ColonRenderAlignment.markImported(result);
+                ColonRenderAlignment.markImported(result);
                 typefaces.put(key, result);
             }
             return result;
@@ -519,9 +519,15 @@ public final class VariableFonts {
             if (variations.isEmpty() && imported.isEmpty()) return null;
             String key = keyParts.toString();
             Typeface cached = typefaces.get(key);
-            if (cached != null) return cached;
+            if (cached != null) {
+                if (!imported.isEmpty()) ColonRenderAlignment.markImported(cached);
+                return cached;
+            }
             Typeface result = buildTypeface(context, source, variations);
-            if (result != null) typefaces.put(key, result);
+            if (result != null) {
+                if (!imported.isEmpty()) ColonRenderAlignment.markImported(result);
+                typefaces.put(key, result);
+            }
             return result;
         } catch (Throwable error) {
             return null;

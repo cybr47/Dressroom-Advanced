@@ -6,7 +6,7 @@
     "Constructors, method signatures, enum values and behavioral contracts",
     "Resource names matched by traversal rather than getIdentifier literals"
   ],
-  "sourceFiles": 295,
+  "sourceFiles": 296,
   "entries": [
     {
       "file": "app/src/main/java/dev/denver/dressroomadvanced/DressroomModule.java",
@@ -601,6 +601,24 @@
       "line": 91,
       "kind": "public-method",
       "target": "setScale"
+    },
+    {
+      "file": "app/src/main/java/dev/denver/dressroomadvanced/clock/ColonRenderAlignment.java",
+      "line": 62,
+      "kind": "class",
+      "target": "com.samsung.android.uniform.widget.ClockNonePaddingTextView"
+    },
+    {
+      "file": "app/src/main/java/dev/denver/dressroomadvanced/clock/ColonRenderAlignment.java",
+      "line": 64,
+      "kind": "declared-method",
+      "target": "onDraw"
+    },
+    {
+      "file": "app/src/main/java/dev/denver/dressroomadvanced/clock/ColonRenderAlignment.java",
+      "line": 65,
+      "kind": "declared-method",
+      "target": "getPathForBlur"
     },
     {
       "file": "app/src/main/java/dev/denver/dressroomadvanced/clock/DateEffects.java",
